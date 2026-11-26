@@ -1,0 +1,7 @@
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+/NoLiga/
+/Fira_Code_v*.zip
+/FiraCode-NoLiga-*.zip

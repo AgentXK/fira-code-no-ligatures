@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fira Code · 无连字正体与斜体试字</title>
+<style>
+  @font-face { font-family: Demo; src: url("data:font/ttf;base64,{{Roman}}") format("truetype"); font-weight: 300 700; font-style: normal; }
+  @font-face { font-family: Demo; src: url("data:font/ttf;base64,{{Italic}}") format("truetype"); font-weight: 300 700; font-style: italic; }
+  :root { font: 16px/1.5 system-ui,sans-serif; background: #f7f7f0; color: #192c25; accent-color: #006b58; }
+  * { box-sizing: border-box; }
+  body { max-width: 70rem; margin: auto; padding: clamp(1rem,4vw,3.5rem); }
+  .type { font-family: Demo,monospace; font-synthesis: none; font-feature-settings: "calt" 1, "liga" 1; }
+  h1 { font-size: clamp(2rem,5.5vw,3.6rem); line-height: 1.15; font-weight: 500; margin: .4rem 0; }
+  p { color: #465c53; }
+  .label, h2 { font: 600 .85rem/1.5 system-ui,sans-serif; color: #126650; }
+  label { display: inline-flex; align-items: center; gap: .6rem; margin: .6rem 0; }
+  output { font-variant-numeric: tabular-nums; }
+  textarea, pre { padding: .8rem 1rem; border-radius: .4rem; font-size: clamp(.9rem,1.8vw,1.2rem); line-height: 1.65; }
+  textarea { display: block; width: 100%; color: inherit; background: white; border: 1px solid #97b1a2; resize: vertical; }
+  .pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+  h2 { margin-bottom: .35rem; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: #153029; color: #e7f9ed; font-weight: var(--w,400); }
+  .italic { font-style: italic; }
+  table { border-collapse: collapse; margin-top: 1.6rem; width: 100%; text-align: left; }
+  th, td { padding: .55rem .2rem; border-bottom: 1px solid #c6d5ca; }
+  th { font-size: .83rem; color: #476455; }
+  td.type { font-size: clamp(.85rem,1.5vw,1.05rem); }
+  footer { margin-top: 1.5rem; font-size: .8rem; color: #53665d; }
+  @media (max-width: 45rem) { .pair { grid-template-columns: 1fr; gap: 0; } }
+</style>
+<main>
+  <div class="label">FIRA CODE 6.2 &nbsp; / &nbsp; 无连字版</div>
+  <h1 class="type">Fira Code</h1>
+  <p>输入 <span class="type">-&gt;</span> 始终是两个字符，直接输入 <span class="type">→</span> 才是箭头。编辑下方样例，可同时对照正体和斜体。</p>
+  <textarea class="type" id="sample" aria-label="自定义试字文本" rows="3" spellcheck="false">const flag = (a, g) => a !== g;
+// ->  =>  ===  <=  >=  &&  www  ffi
+// →   ≠   ≥   café   0O   1Il</textarea>
+  <label>试字字重 <input id="w" type="range" min="300" max="700" value="400"><output id="value" for="w">400</output></label>
+  <div class="pair">
+    <section><h2>正体 / Roman</h2><pre id="roman" class="type"></pre></section>
+    <section><h2>斜体 / Italic</h2><pre id="italic" class="type italic"></pre></section>
+  </div>
+  <table>
+    <thead><tr><th>字重</th><th>正体</th><th>斜体</th></tr></thead>
+    <tbody id="weights"></tbody>
+  </table>
+</main>
+<footer>本页内嵌 Fira Code 无连字版的正体和斜体可变字体，排版时已启用 calt 和 liga。</footer>
+<script>
+  const byId = id => document.getElementById(id);
+  function update() {
+    const text = byId("sample").value;
+    byId("roman").textContent = byId("italic").textContent = text;
+    document.documentElement.style.setProperty("--w", byId("w").value);
+    byId("value").value = byId("w").value;
+  }
+  byId("sample").addEventListener("input", update);
+  byId("w").addEventListener("input", update);
+  update();
+  for (const [w, name] of [[300,"Light"],[400,"Regular"],[450,"Retina"],[500,"Medium"],[600,"SemiBold"],[700,"Bold"]]) {
+    const row = byId("weights").insertRow();
+    row.insertCell().textContent = `${w} · ${name}`;
+    for (const cls of ["type","type italic"]) {
+      const td = row.insertCell();
+      td.className = cls; td.style.fontWeight = w; td.textContent = "flag(a != g) -> x";
+    }
+  }
+</script>
+<script type="text/plain" id="font-license">
+{{OFL}}
+</script>
+</html>
