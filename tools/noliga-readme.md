@@ -1,8 +1,8 @@
-# Fira Code 6.2 · 无连字版
+# Fira Code 6.2 · 紧凑无连字版
 
-基于 Fira Code 6.2 的非官方修改版：**6 个字重，每个都有正体和斜体**。安装后字体家族名仍是 **`Fira Code`**。
+基于 Fira Code 6.2 的非官方修改版：**字格收窄 3%**，6 个字重各有正体和斜体。安装后字体名仍是 **`Fira Code`**。
 
-在 GitHub 点击 **Code → Download ZIP** 即可下载全部字体。解压后用浏览器打开 [preview.html](preview.html)，无需安装即可对照试字。
+**[下载紧凑版 ZIP](https://github.com/AgentXK/fira-code-no-ligatures/archive/refs/heads/compact.zip)**。解压后用浏览器打开 [preview.html](preview.html)，无需安装即可在 16px 下对照原字距与紧凑字距。
 
 ## 安装与使用
 
@@ -20,15 +20,20 @@
 | 600 | [SemiBold](static/FiraCode-SemiBold.ttf) | [SemiBold Italic](static/FiraCode-SemiBoldItalic.ttf) |
 | 700 | [Bold](static/FiraCode-Bold.ttf) | [Bold Italic](static/FiraCode-BoldItalic.ttf) |
 
-macOS 可用「字体册」安装。如果已安装同名的 Fira Code，请先停用旧版，再安装本版，以免编辑器继续选用带连字的字体。重启编辑器后选择 **`Fira Code`**；普通、加粗和斜体会按样式匹配。
+macOS 可用「字体册」安装。若已安装同名版本，请先停用或替换旧版，再重启编辑器并选择 **`Fira Code`**。紧凑版的字体版本号为 `6.003`。
 
-例如 VS Code 只需设置 `"editor.fontFamily": "'Fira Code', monospace"`，无需更改编辑器的连字开关。
+字距已写入字体。VS Code 选择 `"editor.fontFamily": "'Fira Code', monospace"` 即可；如果之前调过 `editor.letterSpacing`，设回 `0` 可看到字体本身的间距。
+
+## 字距变化
+
+- 单元格从 **1200 → 1164** 个设计单位（每 em 为 1950 单位）。在 16px 字号下，每列从 **9.85px → 9.55px**，行高不变。
+- `n`、`i`、`=` 等字形只收两侧留白；`W` 等贴近格边的宽字和终端拼接符号按新格宽适配。组合重音仍为零进宽。
 
 ## 无连字的含义
 
 - `->`、`=>`、`!=`、`===`、`<=`、`www`、`fi` 等序列分别绘制每个字符。连字替换、用占位符拼接的编程连字及其专用字形已从 TTF 中移除，强制启用 `calt`、`liga` 或 `ss10` 也不会恢复它们。
-- 保留 Fira Code 原有的 Unicode 字符覆盖和等宽字宽。直接输入的 `→`、`≠`、`≥`、`æ` 等本来就是单独字符，仍可正常使用。重音定位、单字形变体及终端框线也保留。
-- 斜体沿用 11° 右倾与单层 `a`、`g` 的设计；正体沿用原字形。
+- 保留 Fira Code 的 Unicode 字符覆盖。直接输入的 `→`、`≠`、`≥`、`æ` 等本来就是单独字符，仍可正常使用。重音定位、单字形变体及终端框线也保留。
+- 斜体沿用 11° 右倾与单层 `a`、`g` 的设计。
 
 ## 来源与构建
 

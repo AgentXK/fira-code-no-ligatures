@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fira Code · 无连字正体与斜体试字</title>
+<title>Fira Code · 紧凑无连字版试字</title>
 <style>
   @font-face { font-family: Demo; src: url("data:font/ttf;base64,{{Roman}}") format("truetype"); font-weight: 300 700; font-style: normal; }
   @font-face { font-family: Demo; src: url("data:font/ttf;base64,{{Italic}}") format("truetype"); font-weight: 300 700; font-style: italic; }
+  @font-face { font-family: Original; src: url("data:font/ttf;base64,{{Original}}") format("truetype"); font-weight: 400; }
   :root { font: 16px/1.5 system-ui,sans-serif; background: #f7f7f0; color: #192c25; accent-color: #006b58; }
   * { box-sizing: border-box; }
   body { max-width: 70rem; margin: auto; padding: clamp(1rem,4vw,3.5rem); }
@@ -20,6 +21,10 @@
   h2 { margin-bottom: .35rem; }
   pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: #153029; color: #e7f9ed; font-weight: var(--w,400); }
   .italic { font-style: italic; }
+  .compare { overflow-x: auto; padding: .6rem 0; }
+  .compare p { display: grid; grid-template-columns: 8.5rem max-content; align-items: baseline; margin: .25rem 0; }
+  .compare code { font-size: 16px; font-weight: 400; letter-spacing: 0; white-space: pre; border-inline: 1px solid #97b1a2; }
+  .original { font-family: Original,monospace; }
   table { border-collapse: collapse; margin-top: 1.6rem; width: 100%; text-align: left; }
   th, td { padding: .55rem .2rem; border-bottom: 1px solid #c6d5ca; }
   th { font-size: .83rem; color: #476455; }
@@ -28,9 +33,14 @@
   @media (max-width: 45rem) { .pair { grid-template-columns: 1fr; gap: 0; } }
 </style>
 <main>
-  <div class="label">FIRA CODE 6.2 &nbsp; / &nbsp; 无连字版</div>
+  <div class="label">FIRA CODE 6.2 &nbsp; / &nbsp; 紧凑无连字版</div>
   <h1 class="type">Fira Code</h1>
-  <p>输入 <span class="type">-&gt;</span> 始终是两个字符，直接输入 <span class="type">→</span> 才是箭头。编辑下方样例，可同时对照正体和斜体。</p>
+  <div class="compare">
+    <h2>同一行代码 · 16px · 零额外字距</h2>
+    <p><span>原字距 · 9.85px/列</span><code class="type original">const flag = (a, g) =&gt; a !== g; // nn mm WW</code></p>
+    <p><span>紧凑版 · 9.55px/列</span><code class="type">const flag = (a, g) =&gt; a !== g; // nn mm WW</code></p>
+  </div>
+  <p>编辑下方样例可对照紧凑版的正体与斜体。输入 <span class="type">-&gt;</span> 始终是两个字符，直接输入 <span class="type">→</span> 才是箭头。</p>
   <textarea class="type" id="sample" aria-label="自定义试字文本" rows="3" spellcheck="false">const flag = (a, g) => a !== g;
 // ->  =>  ===  <=  >=  &&  www  ffi
 // →   ≠   ≥   café   0O   1Il</textarea>

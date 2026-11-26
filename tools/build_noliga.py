@@ -10,9 +10,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._f_v_a_r import NamedInstance
-from fontTools.varLib.instancer import instantiateVariableFont
 
-from build import WEIGHTS, ZIP_SHA256, build_variable, italicize, name_face, set_weight_stat, style
+from build import WEIGHTS, ZIP_SHA256, build_variable, edge_glyphs, name_face, shape_face, style
 
 
 FAMILY = "Fira Code"
@@ -85,10 +84,12 @@ def rename(font, weight, italic, variable):
     prefix = PS + ("ItalicVF" if italic else "Roman")
     psname = prefix + "-" + label if variable else PS + "-" + subfamily.replace(" ", "")
     values = {
-        1: legacy_family, 2: legacy_style, 3: f"6.002;{font['OS/2'].achVendID};{psname}",
-        4: f"{FAMILY} {subfamily}", 5: "Version 6.002; NoLiga 1.0", 6: psname,
-        10: "Unofficial ligature-free edition of Fira Code 6.2.", 16: FAMILY, 17: subfamily,
+        1: legacy_family, 2: legacy_style, 3: f"6.003;{font['OS/2'].achVendID};{psname}",
+        4: f"{FAMILY} {subfamily}", 5: "Version 6.003; NoLiga Compact 1.1", 6: psname,
+        10: "Unofficial ligature-free edition of Fira Code 6.2 with compact spacing.",
+        16: FAMILY, 17: subfamily,
     }
+    font["head"].fontRevision = 6.003
     if variable:
         values[25] = prefix
     for name_id, value in values.items():
@@ -133,22 +134,38 @@ def make_fonts(source, out):
         def load(member):
             return TTFont(BytesIO(release.read(member)), recalcTimestamp=False)
 
+        romans = {w: load(f"ttf/FiraCode-{lab}.ttf") for w, lab in WEIGHTS.items()}
+        edges = edge_glyphs(romans.values())
         for w, lab in WEIGHTS.items():
             member = f"ttf/FiraCode-{lab}.ttf"
-            save(load(member), w, False)
+            shape_face(romans[w], italic=False, fit_edges=edges)
+            save(romans[w], w, False)
             italic = load(member)
-            italicize(italic)
+            shape_face(italic, italic=True, fit_edges=edges)
             name_face(italic, w)
             save(italic, w, True)
         original = load("variable_ttf/FiraCode-VF.ttf")
-        roman = instantiateVariableFont(original, {"wght": (300, 400, 700)})
-        set_weight_stat(roman, italic=False)
-        save(roman, 400, False, vf=True)
-        save(build_variable(original), 400, True, vf=True)
+        for italic in (False, True):
+            save(build_variable(original, italic=italic, fit_edges=edges), 400, italic, vf=True)
     return paths
 
 
-def package(out, paths, archive):
+def original_sample(source):
+    # Embed just ASCII from the original Regular for a real, offline comparison.
+    with ZipFile(BytesIO(source)) as release:
+        font = TTFont(BytesIO(release.read("ttf/FiraCode-Regular.ttf")), recalcTimestamp=False)
+    options = subset.Options()
+    options.layout_features = []
+    options.hinting = False
+    sub = subset.Subsetter(options=options)
+    sub.populate(unicodes=range(32, 127))
+    sub.subset(font)
+    buf = BytesIO()
+    font.save(buf)
+    return buf.getvalue()
+
+
+def package(out, paths, archive, source):
     # The font and its license travel together if someone shares just the HTML.
     preview = (TOOLS / "noliga-specimen.html").read_text(encoding="utf-8")
     license_text = (TOOLS.parent / "OFL.txt").read_text(encoding="utf-8")
@@ -156,6 +173,7 @@ def package(out, paths, archive):
         face = "Italic" if italic else "Roman"
         data = (out / "variable" / filename).read_bytes()
         preview = preview.replace("{{" + face + "}}", b64encode(data).decode("ascii"))
+    preview = preview.replace("{{Original}}", b64encode(original_sample(source)).decode("ascii"))
     (out / "preview.html").write_text(preview.replace("{{OFL}}", license_text), encoding="utf-8")
     (out / "OFL.txt").write_text(license_text, encoding="utf-8")
     (out / "README.md").write_bytes((TOOLS / "noliga-readme.md").read_bytes())
@@ -171,9 +189,10 @@ def main():
     parser.add_argument("release_zip", type=Path)
     parser.add_argument("--output", type=Path, default=Path("NoLiga"))
     args = parser.parse_args()
-    files = make_fonts(args.release_zip.read_bytes(), args.output)
-    archive = args.output.resolve().parent / "FiraCode-NoLiga-6.2.zip"
-    package(args.output, files, archive)
+    source = args.release_zip.read_bytes()
+    files = make_fonts(source, args.output)
+    archive = args.output.resolve().parent / "FiraCode-NoLiga-Compact-6.2.zip"
+    package(args.output, files, archive, source)
     print(f"{len(files)} fonts → {archive}")
 
 

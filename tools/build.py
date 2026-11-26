@@ -14,7 +14,7 @@ from fontTools.misc.roundTools import otRound
 from fontTools.misc.transform import Identity, Transform
 from fontTools.otlLib.builder import buildStatTable
 from fontTools.ttLib import TTFont
-from fontTools.ttLib.tables._g_l_y_f import UNSCALED_COMPONENT_OFFSET
+from fontTools.ttLib.tables._g_l_y_f import UNSCALED_COMPONENT_OFFSET, USE_MY_METRICS
 from fontTools.varLib.instancer import instantiateVariableFont
 
 
@@ -25,6 +25,8 @@ ANGLE = 11
 SLOPE = math.tan(math.radians(ANGLE))
 GRID_RANGES = [(0x23BA, 0x23BD), (0x2500, 0x259F), (0x2800, 0x28FF),
                (0xE0A0, 0xE0D4), (0x1FB00, 0x1FBFF)]
+TILE_RANGES = GRID_RANGES + [(0xE000, 0xE003), (0xEE00, 0xEE0B)]
+SOURCE_CELL, COMPACT_CELL = 1200, 1164
 
 
 def style(weight):
@@ -107,42 +109,64 @@ def adjust_anchors(font, swap, transforms):
                 raise ValueError(f"Unexpected GPOS lookup: {lookup.LookupType}")
 
 
-def italicize(font):
+def edge_glyphs(fonts):
+    """Use one fit across weights so composite transforms can interpolate."""
+    edge = set()
+    guard = SOURCE_CELL - COMPACT_CELL
+    for font in fonts:
+        edge.update(n for cp, n in font.getBestCmap().items() if any(a <= cp <= b for a, b in TILE_RANGES))
+        for n in font.getGlyphOrder():
+            g = font["glyf"][n]
+            if g.numberOfContours and (g.xMin < guard or g.xMax > SOURCE_CELL - guard):
+                edge.add(n)
+    return edge
+
+
+def shape_face(font, *, italic, fit_edges=None):
     strip_upright_hints(font)
     glyf = font["glyf"]
     order = font.getGlyphOrder()
     swap = {}
     for alt in order:
-        if alt.endswith((".cv01", ".cv02")):
+        if italic and alt.endswith((".cv01", ".cv02")):
             base = alt.rsplit(".", 1)[0]
             swap[alt], swap[base] = base, alt
             glyf[alt], glyf[base] = glyf[base], glyf[alt]
 
+    grid = GRID_RANGES if fit_edges is None else TILE_RANGES
     upright = {n for cp, n in font.getBestCmap().items()
-               if any(low <= cp <= high for low, high in GRID_RANGES)}
-    # Rotate the visual balance around half the x-height, rather than shifting
-    # the entire lowercase alphabet toward the right edge of its cells.
+               if any(low <= cp <= high for low, high in grid)}
+    # Trim equal sidebearings for ordinary text; instead scale wide glyphs
+    # and tiles about the cell origin so edge clearances and tile joins survive.
+    trim = Identity.translate((COMPACT_CELL - SOURCE_CELL) / 2, 0)
+    fit = Identity.scale(COMPACT_CELL / SOURCE_CELL, 1)
     shear = Transform(1, 0, SLOPE, 1, -font["OS/2"].sxHeight * SLOPE / 2, 0)
-    transforms = {n: Identity if n in upright else shear for n in order}
+    transforms = {}
+    for n in order:
+        t = Identity if fit_edges is None else (fit if swap.get(n, n) in fit_edges else trim)
+        transforms[n] = shear.transform(t) if italic and n not in upright else t
     for name in order:
         glyph, transform = glyf[name], transforms[name]
         if glyph.isComposite():
             for comp in glyph.components:
                 child, placement = comp.getComponentInfo()
                 comp.glyphName = swap.get(child, child)
-                # The child outline already has its own shear. Conjugate its
-                # placement to handle reflected, scaled and nested components.
+                # The child's own fit and shear are already in its outline.
                 t = transform.transform(placement).transform(transforms[comp.glyphName].inverse())
                 comp.x, comp.y = otRound(t.dx), otRound(t.dy)
+                if fit_edges is not None:
+                    # A scaled component must not override the explicit cell advance.
+                    comp.flags &= ~USE_MY_METRICS
                 xx, xy, yx, yy = (floatToFixedToFloat(v, 14) for v in t[:4])
                 if (xx, xy, yx, yy) != (1, 0, 0, 1):
                     comp.transform = [[xx, xy], [yx, yy]]
                     comp.flags |= UNSCALED_COMPONENT_OFFSET
                 elif hasattr(comp, "transform"):
                     del comp.transform
-        elif glyph.numberOfContours and name not in upright:
+        elif glyph.numberOfContours and transform != Identity:
             for i, (x, y) in enumerate(glyph.coordinates):
-                glyph.coordinates[i] = (otRound(x + shear.yx * y + shear.dx), y)
+                nx, _ = transform.transformPoint((x, y))
+                glyph.coordinates[i] = (otRound(nx), y)
 
     done = set()
     for name in order:
@@ -150,11 +174,16 @@ def italicize(font):
         glyph.recalcBounds(glyf, boundsDone=done)
         done.add(name)
         advance, _ = font["hmtx"][name]
+        if fit_edges is not None and advance:
+            assert advance == SOURCE_CELL
+            advance = COMPACT_CELL
         font["hmtx"][name] = (advance, glyph.xMin)
+    if fit_edges is not None:
+        font["OS/2"].xAvgCharWidth = COMPACT_CELL
     adjust_anchors(font, swap, transforms)
 
 
-def build_variable(original):
+def build_variable(original, *, italic=True, fit_edges=None):
     # Two endpoint masters underlie the upstream VF. Add its Regular instance
     # as the default so a fresh selection opens at 400 instead of Light.
     doc = DesignSpaceDocument()
@@ -164,16 +193,19 @@ def build_variable(original):
                 for x, y in sorted(original["avar"].segments["wght"].items()) if x >= 0]
     for weight in (300, 400, 700):
         master = instantiateVariableFont(original, {"wght": weight})
-        italicize(master)
-        name_face(master, weight)
+        shape_face(master, italic=italic, fit_edges=fit_edges)
+        if italic:
+            name_face(master, weight)
         doc.addSourceDescriptor(name=WEIGHTS[weight], font=master,
                                 location={"Weight": axis.map_forward(weight)})
     for weight, label in WEIGHTS.items():
-        doc.addInstanceDescriptor(styleName=style(weight), postScriptFontName="FiraCodeItalicVF-" + label,
+        prefix = "FiraCodeItalicVF-" if italic else "FiraCodeRoman-"
+        doc.addInstanceDescriptor(styleName=style(weight) if italic else label, postScriptFontName=prefix + label,
                                   location={"Weight": axis.map_forward(weight)})
     vf, _, _ = varLib.build(doc)
-    name_face(vf, 400, variable=True)
-    set_weight_stat(vf, italic=True)
+    if italic:
+        name_face(vf, 400, variable=True)
+    set_weight_stat(vf, italic=italic)
     vf["name"].removeUnusedNames(vf)
     vf.recalcTimestamp = False
     return vf
@@ -210,7 +242,7 @@ def main():
         variable.mkdir(parents=True, exist_ok=True)
         for weight, label in WEIGHTS.items():
             font = load(f"ttf/FiraCode-{label}.ttf")
-            italicize(font)
+            shape_face(font, italic=True)
             name_face(font, weight)
             target = static / (font["name"].getDebugName(6) + ".ttf")
             font.save(target)
