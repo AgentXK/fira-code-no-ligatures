@@ -1,4 +1,4 @@
-"""Build the complete, ligature-free Fira Code family from the official 6.2 ZIP."""
+"""Build and package both spacings of ligature-free Fira Code from the official 6.2 ZIP."""
 
 import argparse
 import hashlib
@@ -10,13 +10,15 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._f_v_a_r import NamedInstance
+from fontTools.varLib.instancer import instantiateVariableFont
 
-from build import WEIGHTS, ZIP_SHA256, build_variable, edge_glyphs, name_face, shape_face, style
+from build import WEIGHTS, ZIP_SHA256, build_variable, edge_glyphs, name_face, set_weight_stat, shape_face, style
 
 
 FAMILY = "Fira Code"
 PS = "FiraCode"
 VARIABLE_FILES = {False: "FiraCode-VF.ttf", True: "FiraCode-Italic-VF.ttf"}
+EDITIONS = ("standard", "compact")
 TOOLS = Path(__file__).resolve().parent
 
 
@@ -73,7 +75,7 @@ def remove_ligatures(font):
         raise ValueError("An internal programming-ligature glyph survived")
 
 
-def rename(font, weight, italic, variable):
+def rename(font, weight, italic, variable, *, compact):
     names = font["name"]
     label = WEIGHTS[weight]
     subfamily = style(weight) if italic else label
@@ -83,13 +85,16 @@ def rename(font, weight, italic, variable):
     # names. The Regular instance is the default in these variable fonts.
     prefix = PS + ("ItalicVF" if italic else "Roman")
     psname = prefix + "-" + label if variable else PS + "-" + subfamily.replace(" ", "")
+    revision = "6.003" if compact else "6.002"
+    edition = "NoLiga Compact 1.1" if compact else "NoLiga 1.0"
+    description = "Unofficial ligature-free edition of Fira Code 6.2"
     values = {
-        1: legacy_family, 2: legacy_style, 3: f"6.003;{font['OS/2'].achVendID};{psname}",
-        4: f"{FAMILY} {subfamily}", 5: "Version 6.003; NoLiga Compact 1.1", 6: psname,
-        10: "Unofficial ligature-free edition of Fira Code 6.2 with compact spacing.",
+        1: legacy_family, 2: legacy_style, 3: f"{revision};{font['OS/2'].achVendID};{psname}",
+        4: f"{FAMILY} {subfamily}", 5: f"Version {revision}; {edition}", 6: psname,
+        10: description + (" with compact spacing." if compact else "."),
         16: FAMILY, 17: subfamily,
     }
-    font["head"].fontRevision = 6.003
+    font["head"].fontRevision = float(revision)
     if variable:
         values[25] = prefix
     for name_id, value in values.items():
@@ -111,17 +116,18 @@ def rename(font, weight, italic, variable):
         names.removeUnusedNames(font)
 
 
-def make_fonts(source, out):
-    if hashlib.sha256(source).hexdigest() != ZIP_SHA256:
-        raise ValueError("Expected the official Fira_Code_v6.2.zip (SHA-256 mismatch)")
+def make_fonts(release, out, *, compact):
     static, variable = out / "static", out / "variable"
     static.mkdir(parents=True, exist_ok=True)
     variable.mkdir(parents=True, exist_ok=True)
     paths = []
 
+    def load(member):
+        return TTFont(BytesIO(release.read(member)), recalcTimestamp=False)
+
     def save(font, weight, italic, vf=False):
         remove_ligatures(font)
-        rename(font, weight, italic, vf)
+        rename(font, weight, italic, vf, compact=compact)
         font.recalcTimestamp = False
         if vf:
             path = variable / VARIABLE_FILES[italic]
@@ -130,57 +136,45 @@ def make_fonts(source, out):
         font.save(path)
         paths.append(path)
 
-    with ZipFile(BytesIO(source)) as release:
-        def load(member):
-            return TTFont(BytesIO(release.read(member)), recalcTimestamp=False)
-
-        romans = {w: load(f"ttf/FiraCode-{lab}.ttf") for w, lab in WEIGHTS.items()}
-        edges = edge_glyphs(romans.values())
-        for w, lab in WEIGHTS.items():
-            member = f"ttf/FiraCode-{lab}.ttf"
+    romans = {w: load(f"ttf/FiraCode-{lab}.ttf") for w, lab in WEIGHTS.items()}
+    edges = edge_glyphs(romans.values()) if compact else None
+    for w, lab in WEIGHTS.items():
+        if compact:
             shape_face(romans[w], italic=False, fit_edges=edges)
-            save(romans[w], w, False)
-            italic = load(member)
-            shape_face(italic, italic=True, fit_edges=edges)
-            name_face(italic, w)
-            save(italic, w, True)
-        original = load("variable_ttf/FiraCode-VF.ttf")
-        for italic in (False, True):
-            save(build_variable(original, italic=italic, fit_edges=edges), 400, italic, vf=True)
+        save(romans[w], w, False)
+        italic = load(f"ttf/FiraCode-{lab}.ttf")
+        shape_face(italic, italic=True, fit_edges=edges)
+        name_face(italic, w)
+        save(italic, w, True)
+
+    original = load("variable_ttf/FiraCode-VF.ttf")
+    if compact:
+        roman = build_variable(original, italic=False, fit_edges=edges)
+    else:
+        roman = instantiateVariableFont(original, {"wght": (300, 400, 700)})
+        set_weight_stat(roman, italic=False)
+    save(roman, 400, False, vf=True)
+    save(build_variable(original, italic=True, fit_edges=edges), 400, True, vf=True)
     return paths
 
 
-def original_sample(source):
-    # Embed just ASCII from the original Regular for a real, offline comparison.
-    with ZipFile(BytesIO(source)) as release:
-        font = TTFont(BytesIO(release.read("ttf/FiraCode-Regular.ttf")), recalcTimestamp=False)
-    options = subset.Options()
-    options.layout_features = []
-    options.hinting = False
-    sub = subset.Subsetter(options=options)
-    sub.populate(unicodes=range(32, 127))
-    sub.subset(font)
-    buf = BytesIO()
-    font.save(buf)
-    return buf.getvalue()
-
-
-def package(out, paths, archive, source):
+def package(out, paths, archive):
     # The font and its license travel together if someone shares just the HTML.
     preview = (TOOLS / "noliga-specimen.html").read_text(encoding="utf-8")
     license_text = (TOOLS.parent / "OFL.txt").read_text(encoding="utf-8")
-    for italic, filename in VARIABLE_FILES.items():
-        face = "Italic" if italic else "Roman"
-        data = (out / "variable" / filename).read_bytes()
-        preview = preview.replace("{{" + face + "}}", b64encode(data).decode("ascii"))
-    preview = preview.replace("{{Original}}", b64encode(original_sample(source)).decode("ascii"))
+    for edition in EDITIONS:
+        for italic, filename in VARIABLE_FILES.items():
+            face = edition.capitalize() + ("Italic" if italic else "Roman")
+            data = (out / edition / "variable" / filename).read_bytes()
+            preview = preview.replace("{{" + face + "}}", b64encode(data).decode("ascii"))
     (out / "preview.html").write_text(preview.replace("{{OFL}}", license_text), encoding="utf-8")
-    (out / "OFL.txt").write_text(license_text, encoding="utf-8")
-    (out / "README.md").write_bytes((TOOLS / "noliga-readme.md").read_bytes())
+    if out.resolve() != TOOLS.parent:
+        for name in ("OFL.txt", "README.md"):
+            (out / name).write_bytes((TOOLS.parent / name).read_bytes())
     with ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=9) as z:
         for path in [*paths, out / "OFL.txt", out / "README.md", out / "preview.html"]:
             z.write(path, path.relative_to(out))
-        for name in ("build.py", "build_noliga.py", "noliga-specimen.html", "noliga-readme.md"):
+        for name in ("build.py", "build_noliga.py", "noliga-specimen.html"):
             z.write(TOOLS / name, "tools/" + name)
 
 
@@ -190,9 +184,14 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("NoLiga"))
     args = parser.parse_args()
     source = args.release_zip.read_bytes()
-    files = make_fonts(source, args.output)
-    archive = args.output.resolve().parent / "FiraCode-NoLiga-Compact-6.2.zip"
-    package(args.output, files, archive, source)
+    if hashlib.sha256(source).hexdigest() != ZIP_SHA256:
+        parser.error("Expected the official Fira_Code_v6.2.zip (SHA-256 mismatch)")
+    files = []
+    with ZipFile(BytesIO(source)) as release:
+        for edition in EDITIONS:
+            files.extend(make_fonts(release, args.output / edition, compact=edition == "compact"))
+    archive = args.output.resolve().parent / "FiraCode-NoLiga-6.2.zip"
+    package(args.output, files, archive)
     print(f"{len(files)} fonts → {archive}")
 
 
